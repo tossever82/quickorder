@@ -1,0 +1,23 @@
+# macOS
+.DS_Store
+
+# 构建产物
+悬浮下单.app/
+*.app/
+
+# Swift 编译中间产物
+*.o
+*.d
+*.swiftmodule
+*.swiftdoc
+*.swiftsourceinfo
+.build/
+build/
+*.build/
+*.xcuserstate
+
+# 运行时审计日志（不应提交）
+audit_*.jsonl
+
+# 截图等开发素材
+*.png
