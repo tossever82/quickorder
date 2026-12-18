@@ -315,11 +315,20 @@ final class TradeExecutor {
         return matches[0]
     }
 
-    /// 盘口某一侧的第 level 档价格按钮（1=一档）。side: "卖"=卖盘, "买"=买盘
+    /// 盘口某一侧的第 level 档价格按钮（1=一档）。side: "卖"=卖盘, "买"=买盘。
+    /// 同花顺卖盘 5 行从上到下是 卖5→卖1，直接按 y 取会把 1 档点成卖5；
+    /// 这里读每个按钮 title 里的价格，交给 BookLevelPicker 按价格定档（解析不出时退化 y 顺序+卖盘反向）。
     private func bookPriceButton(_ pid: pid_t, side: String, level: Int) -> AXUIElement? {
         guard let buttons = bookPriceButtons(pid, side: side),
               level >= 1, level <= buttons.count else { return nil }
-        return buttons[level - 1]
+        let prices: [Double?] = buttons.map { b in
+            let t = title(b).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let v = Double(t), v > 0 else { return nil }
+            return v
+        }
+        guard let idx = BookLevelPicker.pickIndex(prices: prices, side: side, level: level),
+              idx >= 0, idx < buttons.count else { return nil }
+        return buttons[idx]
     }
 
     /// 浅层早退收集下单面板的三个输入框（代码/价格/数量），按 y 排序。
@@ -494,8 +503,9 @@ final class TradeExecutor {
     }
 
     /// 从同花顺交易窗口读五档价格（AXButton 的 AXTitle 即档位价）
-    /// 返回 (买一~买五, 卖一~卖五)；读不到返回 nil（休市时为 "- -"）
-    /// 结构：scroll area 2/3 各有 5 行，每行按钮 title 是价格
+    /// 返回 (买一~买五, 卖一~卖五)，与腾讯五档同口径：asks 价格升序、bids 价格降序；
+    /// 读不到返回 nil（休市时为 "- -"）
+    /// 结构：每侧 5 行，按行内「卖」/「买」标签认表，按钮 title 是价格
     func readFiveLevels(activate: Bool = false) -> (bids: [Double], asks: [Double])? {
         guard trusted, let app = thsApp() else { return nil }
         if activate {
@@ -505,12 +515,13 @@ final class TradeExecutor {
         // 语义锚点：按行内「卖」/「买」标签认五档表，不再靠 scrollAreas 序号
         func prices(side: String) -> [Double] {
             guard let btns = bookPriceButtons(pid, side: side) else { return [] }
-            var out: [Double] = []
-            for b in btns {
-                let t = title(b)
-                if let v = Double(t), v > 0 { out.append(v) }
+            let raw: [Double?] = btns.map { b in
+                let t = title(b).trimmingCharacters(in: .whitespacesAndNewlines)
+                guard let v = Double(t), v > 0 else { return nil }
+                return v
             }
-            return out
+            // 按价格定档：卖盘 卖1→卖5（升序）、买盘 买1→买5（降序）
+            return BookLevelPicker.ordered(prices: raw, side: side)
         }
         let asks = prices(side: "卖")
         let bids = prices(side: "买")

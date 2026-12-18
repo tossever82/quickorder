@@ -179,5 +179,38 @@ check(PanelFieldAnchor.labelKey(" 代码 ") == "代码" && PanelFieldAnchor.labe
 check(BookSideAnchor.sideLabel(" 卖 ") == "卖" && BookSideAnchor.sideLabel("买") == "买", "盘口标签精确匹配")
 check(BookSideAnchor.sideLabel("卖出") == nil && BookSideAnchor.sideLabel("买入") == nil, "盘口标签不做模糊匹配")
 
+// --- BookLevelPicker（按价格定档：卖盘 y 上→下=卖5..卖1，买盘 y 上→下=买1..买5）---
+// 卖盘按钮按 y 顺序（上→下）的 title 价格：卖5 10.50 / 卖4 10.48 / 卖3 10.46 / 卖2 10.44 / 卖1 10.42
+let sellPricesY: [Double?] = [10.50, 10.48, 10.46, 10.44, 10.42]
+// 卖盘按价格升序：level 1..5 应选到 y 下标 4,3,2,1,0（价格 10.42..10.50）
+check(BookLevelPicker.pickIndex(prices: sellPricesY, side: "卖", level: 1) == 4, "卖盘 1 档 → 卖1（最低价）")
+check(BookLevelPicker.pickIndex(prices: sellPricesY, side: "卖", level: 2) == 3, "卖盘 2 档 → 卖2")
+check(BookLevelPicker.pickIndex(prices: sellPricesY, side: "卖", level: 3) == 2, "卖盘 3 档 → 卖3")
+check(BookLevelPicker.pickIndex(prices: sellPricesY, side: "卖", level: 4) == 1, "卖盘 4 档 → 卖4")
+check(BookLevelPicker.pickIndex(prices: sellPricesY, side: "卖", level: 5) == 0, "卖盘 5 档 → 卖5（最高价）")
+// 买盘按钮按 y 顺序（上→下）的 title 价格：买1 10.40 / 买2 10.38 / 买3 10.36 / 买4 10.34 / 买5 10.32
+let buyPricesY: [Double?] = [10.40, 10.38, 10.36, 10.34, 10.32]
+check(BookLevelPicker.pickIndex(prices: buyPricesY, side: "买", level: 1) == 0, "买盘 1 档 → 买1（最高价）")
+check(BookLevelPicker.pickIndex(prices: buyPricesY, side: "买", level: 3) == 2, "买盘 3 档 → 买3")
+check(BookLevelPicker.pickIndex(prices: buyPricesY, side: "买", level: 5) == 4, "买盘 5 档 → 买5（最低价）")
+// 价格解析不出（休市 "- -" → nil）：退化 y 顺序，卖盘反向、买盘正向
+let nilPrices: [Double?] = [nil, nil, nil, nil, nil]
+check(BookLevelPicker.pickIndex(prices: nilPrices, side: "卖", level: 1) == 4, "休市退化：卖盘 1 档 → 最下一行（buttons[count-1]）")
+check(BookLevelPicker.pickIndex(prices: nilPrices, side: "卖", level: 5) == 0, "休市退化：卖盘 5 档 → 最上一行")
+check(BookLevelPicker.pickIndex(prices: nilPrices, side: "买", level: 1) == 0, "休市退化：买盘 1 档 → 最上一行")
+check(BookLevelPicker.pickIndex(prices: [10.5, nil, nil, nil, nil], side: "卖", level: 1) == 4, "部分解析不出也退化 y 顺序（卖盘反向）")
+// 重复价（涨跌停/一字板）：按 y 顺序稳定，保持可预测
+let dupSell: [Double?] = [11.0, 11.0, 11.0, 11.0, 11.0]
+check(BookLevelPicker.pickIndex(prices: dupSell, side: "卖", level: 1) == 0 && BookLevelPicker.pickIndex(prices: dupSell, side: "卖", level: 5) == 4, "一字板卖盘重复价按 y 顺序稳定")
+let dupBuy: [Double?] = [9.0, 9.0, 9.0, 9.0, 9.0]
+check(BookLevelPicker.pickIndex(prices: dupBuy, side: "买", level: 1) == 0 && BookLevelPicker.pickIndex(prices: dupBuy, side: "买", level: 5) == 4, "一字板买盘重复价按 y 顺序稳定")
+// 越界 → nil
+check(BookLevelPicker.pickIndex(prices: sellPricesY, side: "卖", level: 0) == nil && BookLevelPicker.pickIndex(prices: sellPricesY, side: "卖", level: 6) == nil, "档位越界 → nil")
+// ordered：asks 卖1→卖5（升序），bids 买1→买5（降序），与腾讯五档同口径
+check(BookLevelPicker.ordered(prices: sellPricesY, side: "卖") == [10.42, 10.44, 10.46, 10.48, 10.50], "asks 输出 卖1→卖5 升序")
+check(BookLevelPicker.ordered(prices: buyPricesY, side: "买") == [10.40, 10.38, 10.36, 10.34, 10.32], "bids 输出 买1→买5 降序")
+check(BookLevelPicker.ordered(prices: [nil, 10.42, nil, 10.46, nil], side: "卖") == [10.42, 10.46], "ordered 剔除解析不出的行")
+check(BookLevelPicker.ordered(prices: [nil, nil, nil, nil, nil], side: "买").isEmpty, "ordered 全解析不出 → 空")
+
 print(fails == 0 ? "ALL PASS" : "FAILED \(fails)")
 exit(fails == 0 ? 0 : 1)

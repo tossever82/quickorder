@@ -653,6 +653,55 @@ enum BookSideAnchor {
     }
 }
 
+/// 五档盘口档位选择（纯函数）：按价格定档，不依赖同花顺盘口行的 y 顺序。
+/// 同花顺盘口布局：卖盘 5 行从上到下 = 卖5→卖1，买盘 5 行从上到下 = 买1→买5。
+/// - 卖盘（side="卖"）：价格升序（卖1 最低）取第 level 个
+/// - 买盘（side="买"）：价格降序（买1 最高）取第 level 个
+/// - 价格解析不出（休市 "- -"）时退化为原 y 顺序，卖盘反向（count - level）
+/// - 重复价（涨跌停/一字板）按原 y 顺序稳定排序
+enum BookLevelPicker {
+    /// 输入是「按 y 从上到下」的按钮价格（nil = title 解析不出）；
+    /// 返回应点按钮在该数组中的下标；level 越界返回 nil。
+    static func pickIndex(prices: [Double?], side: String, level: Int) -> Int? {
+        let count = prices.count
+        guard level >= 1, level <= count else { return nil }
+        let valid = prices.compactMap { $0 }
+        guard valid.count == count, valid.allSatisfy({ $0 > 0 }) else {
+            // 退化：原 y 顺序，卖盘反向
+            return side == "卖" ? count - level : level - 1
+        }
+        var idx = Array(0..<count)
+        if side == "卖" {
+            idx.sort { a, b in
+                let pa = prices[a]!, pb = prices[b]!
+                return pa != pb ? pa < pb : a < b
+            }
+        } else {
+            idx.sort { a, b in
+                let pa = prices[a]!, pb = prices[b]!
+                return pa != pb ? pa > pb : a < b
+            }
+        }
+        return idx[level - 1]
+    }
+
+    /// 按档位顺序返回有效价格：卖盘 卖1→卖5（升序），买盘 买1→买5（降序）。
+    /// 与腾讯五档顺序一致；解析不出的按钮直接剔除。
+    static func ordered(prices: [Double?], side: String) -> [Double] {
+        let valid: [(idx: Int, price: Double)] = prices.enumerated().compactMap { i, p in
+            guard let v = p, v > 0 else { return nil }
+            return (i, v)
+        }
+        let sorted: [(idx: Int, price: Double)]
+        if side == "卖" {
+            sorted = valid.sorted { $0.price != $1.price ? $0.price < $1.price : $0.idx < $1.idx }
+        } else {
+            sorted = valid.sorted { $0.price != $1.price ? $0.price > $1.price : $0.idx < $1.idx }
+        }
+        return sorted.map { $0.price }
+    }
+}
+
 /// 分时图下方买卖条的档位取价（纯函数，便于测试）。
 /// 收盘后/冷门股腾讯五档常常只剩买一卖一，其余为 0；按固定档位直接取会得到 0，
 /// 买卖按钮就永远灰着。规则：所选档位有价就用它，没有就向两侧找最近的可用档。
